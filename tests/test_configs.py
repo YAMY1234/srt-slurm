@@ -14,6 +14,7 @@ from srtctl.core.schema import SrtConfig
 from srtctl.ports import (
     KV_EVENTS_PORT_BASE,
     SGLANG_BOOTSTRAP_PORT_BASE,
+    SGLANG_DIST_INIT_PORT_BASE,
     SGLANG_HTTP_PORT_BASE,
     SGLANG_HTTP_PORT_STRIDE,
     VLLM_DATA_PARALLEL_RPC_PORT,
@@ -540,6 +541,44 @@ class TestSGLangProtocol:
         assert config.is_grpc_mode("prefill") is True
         assert config.is_grpc_mode("decode") is True
         assert config.is_grpc_mode("agg") is False
+
+    def test_packed_agg_workers_get_unique_nccl_ports(self):
+        """Packed SGLang endpoints ignore static recipe ports and do not collide."""
+        from pathlib import Path
+        from unittest.mock import MagicMock, patch
+
+        from srtctl.core.topology import allocate_endpoints, endpoints_to_processes
+
+        backend = SGLangProtocol(
+            sglang_config=SGLangServerConfig(
+                aggregated={"nccl-port": 29500, "tensor-parallel-size": 2},
+            )
+        )
+        endpoints = allocate_endpoints(
+            num_prefill=0,
+            num_decode=0,
+            num_agg=2,
+            gpus_per_prefill=2,
+            gpus_per_decode=2,
+            gpus_per_agg=2,
+            gpus_per_node=4,
+            available_nodes=("node0",),
+        )
+        processes = endpoints_to_processes(endpoints)
+        runtime = MagicMock()
+        runtime.model_path = Path("/model")
+        runtime.is_hf_model = False
+        runtime.request_plane = "tcp"
+
+        with patch("srtctl.core.slurm.get_hostname_ip", return_value="10.0.0.1"):
+            commands = [
+                backend.build_worker_command(process, [process], runtime)
+                for process in processes
+            ]
+
+        nccl_ports = [int(command[command.index("--nccl-port") + 1]) for command in commands]
+        assert nccl_ports == [SGLANG_DIST_INIT_PORT_BASE, SGLANG_DIST_INIT_PORT_BASE + 1]
+        assert 29500 not in nccl_ports
 
 
 class TestServedModelName:
@@ -2814,6 +2853,7 @@ class TestHuggingFaceModelSupport:
             endpoint_mode=mode,
             endpoint_index=0,
             node_rank=0,
+            dist_init_port=SGLANG_DIST_INIT_PORT_BASE,
         )
 
     @staticmethod

@@ -26,7 +26,6 @@ from srtctl.ports import (
     DYN_SYSTEM_PORT_BASE,
     MOONCAKE_HTTP_METADATA_PORT,
     MOONCAKE_MASTER_PORT,
-    SGLANG_DIST_INIT_PORT_BASE,
 )
 
 if TYPE_CHECKING:
@@ -310,6 +309,12 @@ class SGLangProtocol:
         config.pop("model_path", None)
         config.pop("served-model-name", None)
         config.pop("served_model_name", None)
+        # Ports are allocated per endpoint. Static recipe values collide when
+        # multiple partial-GPU workers are packed onto the same node.
+        config.pop("nccl-port", None)
+        config.pop("nccl_port", None)
+        config.pop("disaggregation-bootstrap-port", None)
+        config.pop("disaggregation_bootstrap_port", None)
 
         # Determine if multi-node
         endpoint_nodes = list(dict.fromkeys(p.node for p in endpoint_processes))
@@ -317,7 +322,9 @@ class SGLangProtocol:
 
         # Get leader IP for distributed init
         leader_ip = get_hostname_ip(endpoint_nodes[0])
-        dist_init_port = SGLANG_DIST_INIT_PORT_BASE
+        if process.dist_init_port is None:
+            raise ValueError("SGLang process is missing its distributed init port")
+        dist_init_port = process.dist_init_port
 
         # Choose Python module based on frontend type
         use_sglang = frontend_type == "sglang"
@@ -375,6 +382,8 @@ class SGLangProtocol:
                     str(node_rank),
                 ]
             )
+        else:
+            cmd.extend(["--nccl-port", str(dist_init_port)])
 
         # Add config dump path (not when using sglang frontend)
         if dump_config_path and frontend_type != "sglang":

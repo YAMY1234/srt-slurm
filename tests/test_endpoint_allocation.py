@@ -15,6 +15,7 @@ from srtctl.ports import (
     DYN_SYSTEM_PORT_BASE,
     KV_EVENTS_PORT_BASE,
     SGLANG_BOOTSTRAP_PORT_BASE,
+    SGLANG_DIST_INIT_PORT_BASE,
     SGLANG_HTTP_PORT_BASE,
     SGLANG_HTTP_PORT_STRIDE,
     VLLM_NIXL_PORT_BASE,
@@ -348,6 +349,22 @@ class TestEndpointsToProcesses:
             assert len(p.gpu_indices) == 2
             # Check cuda_visible_devices is formatted correctly
             assert "," in p.cuda_visible_devices or p.cuda_visible_devices.isdigit()
+
+        # Packed workers must not share any listener port on their node.
+        listener_ports = [
+            port
+            for process in processes
+            for port in (
+                process.http_port,
+                process.bootstrap_port,
+                process.dist_init_port,
+            )
+            if port is not None
+        ]
+        assert len(listener_ports) == len(set(listener_ports))
+        assert [p.http_port for p in processes] == [SGLANG_HTTP_PORT_BASE, SGLANG_HTTP_PORT_BASE + 32]
+        assert [p.bootstrap_port for p in processes] == [SGLANG_BOOTSTRAP_PORT_BASE, SGLANG_BOOTSTRAP_PORT_BASE + 1]
+        assert [p.dist_init_port for p in processes] == [SGLANG_DIST_INIT_PORT_BASE, SGLANG_DIST_INIT_PORT_BASE + 1]
 
     def test_kv_events_port_allocation(self):
         """Test that kv_events_port is allocated for all nodes (not just leaders)."""

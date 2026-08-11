@@ -26,6 +26,7 @@ from srtctl.ports import (
     DYN_SYSTEM_PORT_BASE,
     KV_EVENTS_PORT_BASE,
     SGLANG_BOOTSTRAP_PORT_BASE,
+    SGLANG_DIST_INIT_PORT_BASE,
     SGLANG_HTTP_PORT_BASE,
     SGLANG_HTTP_PORT_STRIDE,
     VLLM_DATA_PARALLEL_RPC_PORT,
@@ -50,6 +51,7 @@ class NodePortAllocator:
         - dp_rpc_port:    8400+ (per node) - DP coordination port (vLLM data-parallel)
         - http_port:      6100+ (per node) - HTTP serving port
         - bootstrap_port: 7200+ (per node) - P/D coordination port (prefill only)
+        - dist_init_port: 8300+ (per node) - torch distributed rendezvous
 
     Example:
         allocator = NodePortAllocator()
@@ -64,12 +66,14 @@ class NodePortAllocator:
 
     base_http_port: int = SGLANG_HTTP_PORT_BASE
     base_bootstrap_port: int = SGLANG_BOOTSTRAP_PORT_BASE
+    base_dist_init_port: int = SGLANG_DIST_INIT_PORT_BASE
     base_kv_events_port: int = KV_EVENTS_PORT_BASE
     base_nixl_port: int = VLLM_NIXL_PORT_BASE
     base_dp_rpc_port: int = VLLM_DATA_PARALLEL_RPC_PORT
 
     _http_ports: dict[str, int] = field(default_factory=dict, repr=False)
     _bootstrap_ports: dict[str, int] = field(default_factory=dict, repr=False)
+    _dist_init_ports: dict[str, int] = field(default_factory=dict, repr=False)
     _dp_rpc_ports: dict[str, int] = field(default_factory=dict, repr=False)
     _next_kv_events_port: int = field(default=0, repr=False)  # Global counter
     _next_nixl_port: int = field(default=0, repr=False)  # Global counter for NIXL
@@ -88,6 +92,14 @@ class NodePortAllocator:
             self._bootstrap_ports[node] = self.base_bootstrap_port
         port = self._bootstrap_ports[node]
         self._bootstrap_ports[node] += 1
+        return port
+
+    def next_dist_init_port(self, node: str) -> int:
+        """Get the next torch-distributed rendezvous port for a node."""
+        if node not in self._dist_init_ports:
+            self._dist_init_ports[node] = self.base_dist_init_port
+        port = self._dist_init_ports[node]
+        self._dist_init_ports[node] += 1
         return port
 
     def next_kv_events_port(self) -> int:
@@ -207,6 +219,7 @@ class Process:
         sys_port: DYN_SYSTEM_PORT for this process
         http_port: HTTP serving port for this process (avoids conflicts on same node)
         bootstrap_port: P/D coordination port (only for prefill leaders)
+        dist_init_port: torch distributed rendezvous port shared by one endpoint
         kv_events_port: ZMQ port for kv-events publishing (all worker leaders)
         nixl_port: NIXL side channel port for KV transfers (vLLM only)
         endpoint_mode: The mode of the parent endpoint
@@ -222,6 +235,7 @@ class Process:
     endpoint_index: int
     node_rank: int = 0
     bootstrap_port: int | None = None
+    dist_init_port: int | None = None
     kv_events_port: int | None = None
     nixl_port: int | None = None
     dp_rpc_port: int | None = None
@@ -569,6 +583,7 @@ def endpoints_to_processes(
         endpoint_bootstrap_port = (
             port_allocator.next_bootstrap_port(leader_node) if endpoint.mode == "prefill" else None
         )
+        endpoint_dist_init_port = port_allocator.next_dist_init_port(leader_node)
 
         for node_rank, node in enumerate(endpoint.nodes):
             is_leader = node_rank == 0
@@ -593,6 +608,7 @@ def endpoints_to_processes(
                     endpoint_index=endpoint.index,
                     node_rank=node_rank,
                     bootstrap_port=endpoint_bootstrap_port,
+                    dist_init_port=endpoint_dist_init_port,
                     kv_events_port=node_kv_events_port,
                     nixl_port=node_nixl_port,
                     het_group=endpoint.het_group,
