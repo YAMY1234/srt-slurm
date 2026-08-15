@@ -2982,6 +2982,39 @@ class TestHuggingFaceModelSupport:
         idx = cmd.index("--model-path")
         assert cmd[idx + 1] == "/model"
 
+    def test_trtllm_nsys_can_wrap_one_mpi_rank(self):
+        """A rank filter keeps unselected MPI ranks on the plain engine command."""
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from srtctl.backends import TRTLLMProtocol
+        from srtctl.core.schema import ProfilingConfig
+
+        backend = TRTLLMProtocol()
+        process = self._make_process()
+        runtime = self._make_runtime(is_hf=False)
+        runtime.log_dir = Path("/tmp/test-logs")
+        runtime.gpu_type = "gb300"
+        runtime.request_plane = "tcp"
+        profiling = ProfilingConfig(type="nsys", trtllm_profile_ranks=[0])
+
+        with (
+            patch("pathlib.Path.write_text"),
+            patch("srtctl.core.slurm.get_hostname_ip", return_value="10.0.0.1"),
+        ):
+            cmd = backend.build_worker_command(
+                process=process,
+                endpoint_processes=[process],
+                runtime=runtime,
+                nsys_prefix=["nsys", "profile", "-o", "/logs/rank%q{SLURM_PROCID}"],
+                profiling=profiling,
+            )
+
+        assert cmd[:2] == ["bash", "-lc"]
+        assert 'case "${SLURM_PROCID:-}" in 0)' in cmd[2]
+        assert cmd[2].count("nsys profile") == 1
+        assert cmd[2].count("trtllm-llmapi-launch") == 2
+
 
 class TestInfmaxWorkspaceMount:
     """Test that INFMAX_WORKSPACE env var creates a container mount."""

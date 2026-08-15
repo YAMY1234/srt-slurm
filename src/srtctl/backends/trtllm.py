@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 import builtins
+import shlex
 import uuid
 from collections.abc import Sequence
 from dataclasses import field
@@ -205,7 +206,22 @@ class TRTLLMProtocol:
         numactl_prefix = (
             ["numactl", "-m", "0,1"] if runtime.gpu_type in ("gb200", "gb300") and mode in ("prefill", "decode") else []
         )
-        base_prefix = list(nsys_prefix or []) + numactl_prefix + ["trtllm-llmapi-launch"]
+        base_prefix = numactl_prefix + ["trtllm-llmapi-launch"]
+
+        def apply_nsys_prefix(command: list[str]) -> list[str]:
+            if not nsys_prefix:
+                return command
+            profile_ranks = profiling.trtllm_profile_ranks if profiling else None
+            if profile_ranks is None:
+                return list(nsys_prefix) + command
+
+            rank_pattern = "|".join(str(rank) for rank in profile_ranks)
+            shell_command = (
+                f'case "${{SLURM_PROCID:-}}" in {rank_pattern}) '
+                f"exec {shlex.join(list(nsys_prefix) + command)} ;; "
+                f"*) exec {shlex.join(command)} ;; esac"
+            )
+            return ["bash", "-lc", shell_command]
 
         # trtllm-serve path: launch an OpenAI-compatible trtllm-serve worker. The
         # trtllm_serve frontend fronts these via a static ser.yaml (context/generation
@@ -234,7 +250,7 @@ class TRTLLMProtocol:
             # ai-dynamo tensorrtllm-runtime 1.3.0-dev.1 container, which accept --config;
             # some trtllm-serve builds spell this --extra_llm_api_options.
             cmd.extend(["--config", str(container_config_path)])
-            return cmd
+            return apply_nsys_prefix(cmd)
 
         # dynamo.trtllm path (default): workers register into etcd/NATS and the dynamo
         # frontend discovers them.
@@ -264,4 +280,4 @@ class TRTLLMProtocol:
         if self.publish_events_and_metrics:
             cmd.append("--publish-events-and-metrics")
 
-        return cmd
+        return apply_nsys_prefix(cmd)

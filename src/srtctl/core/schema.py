@@ -793,6 +793,11 @@ class ProfilingConfig:
     # Extra arguments passed to nsys profile (appended before `-o`; see get_nsys_prefix)
     extra_nsys_args: list[str] | None = None
 
+    # TRT-LLM MPI ranks to wrap with nsys. None preserves the historical all-rank
+    # behavior; a subset limits profiler injection while every rank still runs
+    # the identical engine command.
+    trtllm_profile_ranks: list[int] | None = None
+
     # Phase-specific profiling step configs (not used for nsys-time)
     prefill: ProfilingPhaseConfig | None = None
     decode: ProfilingPhaseConfig | None = None
