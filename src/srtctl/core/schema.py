@@ -833,6 +833,20 @@ class ProfilingConfig:
             return self.aggregated
         return None
 
+    def should_wrap_nsys(self, mode: str) -> bool:
+        """Whether an nsys process should wrap this worker phase.
+
+        Time-based profiling applies to every worker. Iteration-based profiling
+        only wraps phases with an explicit start/stop pair, which lets a
+        disaggregated recipe capture decode without perturbing prefill/KV transfer.
+        """
+        if not self.is_nsys:
+            return False
+        if self.is_nsys_time:
+            return True
+        phase_config = self._get_phase_config(mode)
+        return phase_config is not None and phase_config.start_step is not None and phase_config.stop_step is not None
+
     def get_env_vars(self, mode: str, profile_dir: str) -> dict[str, str]:
         """Get profiling-specific environment variables.
 

@@ -85,6 +85,22 @@ class TestProfilingConfig:
         )
         assert time_prefix[time_prefix.index("-t") + 1] == "cuda,nvtx"
 
+    def test_iteration_nsys_only_wraps_configured_phase(self):
+        """An empty disaggregated phase keeps schema shape without profiling that worker."""
+        from srtctl.core.schema import ProfilingConfig, ProfilingPhaseConfig
+
+        profiling = ProfilingConfig(
+            type="nsys",
+            prefill=ProfilingPhaseConfig(),
+            decode=ProfilingPhaseConfig(start_step=1985, stop_step=2025),
+        )
+        assert profiling.should_wrap_nsys("prefill") is False
+        assert profiling.should_wrap_nsys("decode") is True
+
+        time_profiling = ProfilingConfig(type="nsys-time", delay_secs=1, duration_secs=1)
+        assert time_profiling.should_wrap_nsys("prefill") is True
+        assert time_profiling.should_wrap_nsys("decode") is True
+
     def test_nsys_time_vllm_dynamo_path(self, monkeypatch):
         """nsys-time on a non-TRTLLM backend (vllm) drives capture purely via
         --delay/--duration (no cudaProfilerApi range), and adds
