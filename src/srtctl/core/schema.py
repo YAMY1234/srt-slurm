@@ -888,13 +888,18 @@ class ProfilingConfig:
 
         Supports both iteration-based (cudaProfilerApi trigger via TLLM_PROFILE_START_STOP)
         and time-based (--delay/--duration) capture modes.
+
+        Do not enable the Nsight UCX trace domain here. Its tools injection library
+        interposes TRT-LLM's bundled UCX before MPI initialization and can crash in
+        ``ucp_worker_create``. NIXL/UCX execution remains unchanged; only its profiler
+        trace domain is omitted.
         """
         if self.is_nsys_time:
             cmd = [
                 self.nsys_binary,
                 "profile",
                 "-t",
-                "cuda,nvtx,ucx",
+                "cuda,nvtx",
                 "--sample=none",
                 "--cuda-graph-trace=node",
             ]
@@ -908,7 +913,7 @@ class ProfilingConfig:
                 self.nsys_binary,
                 "profile",
                 "-t",
-                "cuda,nvtx,ucx",
+                "cuda,nvtx",
                 "--sample=none",
                 "--cuda-graph-trace=node",
                 "-c",

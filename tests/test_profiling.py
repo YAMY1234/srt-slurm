@@ -78,6 +78,12 @@ class TestProfilingConfig:
         prefix = profiling.get_nsys_prefix("/out/rank", backend_type="trtllm")
         assert "--stats=true" in prefix
         assert prefix.index("--stats=true") < prefix.index("-o")
+        assert prefix[prefix.index("-t") + 1] == "cuda,nvtx"
+
+        time_prefix = ProfilingConfig(type="nsys-time", delay_secs=1, duration_secs=1).get_nsys_prefix(
+            "/out/rank", backend_type="trtllm"
+        )
+        assert time_prefix[time_prefix.index("-t") + 1] == "cuda,nvtx"
 
     def test_nsys_time_vllm_dynamo_path(self, monkeypatch):
         """nsys-time on a non-TRTLLM backend (vllm) drives capture purely via
