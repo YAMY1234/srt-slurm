@@ -211,6 +211,9 @@ class TRTLLMProtocol:
         def apply_nsys_prefix(command: list[str]) -> list[str]:
             if not nsys_prefix:
                 return command
+            profile_workers = profiling.trtllm_profile_workers if profiling else None
+            if profile_workers is not None and process.endpoint_index not in profile_workers:
+                return command
             profile_ranks = profiling.trtllm_profile_ranks if profiling else None
             if profile_ranks is None:
                 return list(nsys_prefix) + command

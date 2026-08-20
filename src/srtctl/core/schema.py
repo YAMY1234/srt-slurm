@@ -798,6 +798,10 @@ class ProfilingConfig:
     # the identical engine command.
     trtllm_profile_ranks: list[int] | None = None
 
+    # TRT-LLM endpoint indices to wrap with nsys. None preserves the historical
+    # all-worker behavior.
+    trtllm_profile_workers: list[int] | None = None
+
     # Phase-specific profiling step configs (not used for nsys-time)
     prefill: ProfilingPhaseConfig | None = None
     decode: ProfilingPhaseConfig | None = None

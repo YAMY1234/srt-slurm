@@ -2984,6 +2984,7 @@ class TestHuggingFaceModelSupport:
 
     def test_trtllm_nsys_can_wrap_one_mpi_rank(self):
         """A rank filter keeps unselected MPI ranks on the plain engine command."""
+        from dataclasses import replace
         from pathlib import Path
         from unittest.mock import patch
 
@@ -2996,7 +2997,7 @@ class TestHuggingFaceModelSupport:
         runtime.log_dir = Path("/tmp/test-logs")
         runtime.gpu_type = "gb300"
         runtime.request_plane = "tcp"
-        profiling = ProfilingConfig(type="nsys", trtllm_profile_ranks=[0])
+        profiling = ProfilingConfig(type="nsys", trtllm_profile_ranks=[0], trtllm_profile_workers=[0])
 
         with (
             patch("pathlib.Path.write_text"),
@@ -3014,6 +3015,22 @@ class TestHuggingFaceModelSupport:
         assert 'case "${SLURM_PROCID:-}" in 0)' in cmd[2]
         assert cmd[2].count("nsys profile") == 1
         assert cmd[2].count("trtllm-llmapi-launch") == 2
+
+        process = replace(process, endpoint_index=1)
+        with (
+            patch("pathlib.Path.write_text"),
+            patch("srtctl.core.slurm.get_hostname_ip", return_value="10.0.0.1"),
+        ):
+            cmd = backend.build_worker_command(
+                process=process,
+                endpoint_processes=[process],
+                runtime=runtime,
+                nsys_prefix=["nsys", "profile", "-o", "/logs/rank%q{SLURM_PROCID}"],
+                profiling=profiling,
+            )
+
+        assert cmd[0] == "trtllm-llmapi-launch"
+        assert "nsys" not in cmd
 
 
 class TestInfmaxWorkspaceMount:
