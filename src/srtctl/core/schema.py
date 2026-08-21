@@ -953,6 +953,7 @@ class ProfilingConfig:
             "none",
             "--wait",
             "all",
+            "--trace-fork-before-exec=true",
             "--force-overwrite",
             "true",
             "-o",

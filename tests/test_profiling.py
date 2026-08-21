@@ -77,6 +77,7 @@ class TestProfilingConfig:
         )
         prefix = profiling.get_nsys_prefix("/out/rank", backend_type="trtllm")
         assert "--stats=true" in prefix
+        assert "--trace-fork-before-exec=true" in prefix
         assert prefix.index("--stats=true") < prefix.index("-o")
         assert prefix[prefix.index("-t") + 1] == "cuda,nvtx"
 
