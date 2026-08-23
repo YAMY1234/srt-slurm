@@ -525,6 +525,12 @@ def test_fixed_shape_profile_extra_body_is_explicitly_opt_in(monkeypatch):
 
     monkeypatch.setenv("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS", "1")
     assert module._profile_request_extra_body(ignore_eos=False, output_len=1024) is None
+    monkeypatch.setenv("PROFILE_ENGINE", "sglang")
+    assert module._profile_request_extra_body(ignore_eos=True, output_len=1024) == {
+        "ignore_eos": True,
+        "min_tokens": 1024,
+    }
+    monkeypatch.setenv("PROFILE_ENGINE", "trtllm")
     assert module._profile_request_extra_body(ignore_eos=True, output_len=1024) == {
         "ignore_eos": True,
         "min_tokens": 1024,
