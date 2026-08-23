@@ -136,7 +136,21 @@ def _profile_request_extra_body(*, ignore_eos: bool, output_len: int) -> dict | 
     """Return opt-in exact-output controls for fixed-shape profiling."""
 
     if ignore_eos and os.environ.get("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS") == "1":
-        return {"min_tokens": output_len}
+        # Dynamo's worker envelope carries stopping policy under
+        # ``stop_conditions``.  Keep the OpenAI-compatible top-level fields as
+        # well: SGLang consumes them directly, while TRT-LLM 1.3's Dynamo
+        # handler consumes the nested form after P/D routing.  The duplicated
+        # values are intentionally identical and make the requested OSL a
+        # fail-closed cross-engine contract rather than an EOS-dependent hint.
+        return {
+            "ignore_eos": True,
+            "min_tokens": output_len,
+            "stop_conditions": {
+                "max_tokens": output_len,
+                "min_tokens": output_len,
+                "ignore_eos": True,
+            },
+        }
     return None
 
 
@@ -771,6 +785,14 @@ async def benchmark(
             raise ValueError(
                 "Initial test run failed - Please make sure benchmark arguments "
                 f"are correctly specified. Error: {test_output.error}"
+            )
+        if (
+            os.environ.get("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS") == "1"
+            and test_output.output_tokens != test_output_len
+        ):
+            raise ValueError(
+                "Initial fixed-output test returned the wrong number of tokens: "
+                f"expected={test_output_len}, observed={test_output.output_tokens}"
             )
         print("Initial test run completed. Starting main benchmark run...")
 
