@@ -132,6 +132,14 @@ def load_tokenizer(
     )
 
 
+def _profile_request_extra_body(*, ignore_eos: bool, output_len: int) -> dict | None:
+    """Return opt-in exact-output controls for fixed-shape profiling."""
+
+    if ignore_eos and os.environ.get("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS") == "1":
+        return {"min_tokens": output_len}
+    return None
+
+
 @dataclass
 class BenchmarkMetrics:
     completed: int
@@ -734,31 +742,36 @@ async def benchmark(
     if backend == "dynamo" and request_session is not None:
         request_func = partial(request_func, session=request_session)
 
-    print("Starting initial single prompt test run...")
     test_prompt, test_prompt_len, test_output_len, test_mm_content = input_requests[0]
     if backend != "openai-chat" and test_mm_content is not None:
         # multi-modal benchmark is only available on OpenAI Chat backend.
         raise ValueError("Multi-modal content is only supported on 'openai-chat' backend.")
-    test_input = RequestFuncInput(
-        model=model_id,
-        model_name=model_name,
-        prompt=test_prompt,
-        api_url=api_url,
-        prompt_len=test_prompt_len,
-        output_len=test_output_len,
-        logprobs=logprobs,
-        best_of=best_of,
-        multi_modal_content=test_mm_content,
-        ignore_eos=ignore_eos,
-    )
-
-    test_output = await request_func(request_func_input=test_input)
-    if not test_output.success:
-        raise ValueError(
-            "Initial test run failed - Please make sure benchmark arguments "
-            f"are correctly specified. Error: {test_output.error}"
-        )
+    if os.environ.get("SA_BENCH_SKIP_INITIAL_TEST") == "1":
+        print("Initial single prompt test run skipped by SA_BENCH_SKIP_INITIAL_TEST=1.")
     else:
+        print("Starting initial single prompt test run...")
+        test_input = RequestFuncInput(
+            model=model_id,
+            model_name=model_name,
+            prompt=test_prompt,
+            api_url=api_url,
+            prompt_len=test_prompt_len,
+            output_len=test_output_len,
+            logprobs=logprobs,
+            best_of=best_of,
+            extra_body=_profile_request_extra_body(
+                ignore_eos=ignore_eos, output_len=test_output_len
+            ),
+            multi_modal_content=test_mm_content,
+            ignore_eos=ignore_eos,
+        )
+
+        test_output = await request_func(request_func_input=test_input)
+        if not test_output.success:
+            raise ValueError(
+                "Initial test run failed - Please make sure benchmark arguments "
+                f"are correctly specified. Error: {test_output.error}"
+            )
         print("Initial test run completed. Starting main benchmark run...")
 
     if lora_modules:
@@ -776,6 +789,9 @@ async def benchmark(
             output_len=test_output_len,
             logprobs=logprobs,
             best_of=best_of,
+            extra_body=_profile_request_extra_body(
+                ignore_eos=ignore_eos, output_len=test_output_len
+            ),
             multi_modal_content=test_mm_content,
             ignore_eos=ignore_eos,
         )
@@ -852,6 +868,9 @@ async def benchmark(
                 output_len=output_len,
                 logprobs=logprobs,
                 best_of=best_of,
+                extra_body=_profile_request_extra_body(
+                    ignore_eos=ignore_eos, output_len=output_len
+                ),
                 multi_modal_content=mm_content,
                 ignore_eos=ignore_eos,
             )

@@ -515,3 +515,16 @@ def test_result_json_records_effective_http_connection_mode(monkeypatch, tmp_pat
     result = module.json.loads((tmp_path / "result.json").read_text())
     assert observed == [reuse_http_connections]
     assert result["reuse_http_connections"] is reuse_http_connections
+
+
+def test_fixed_shape_profile_extra_body_is_explicitly_opt_in(monkeypatch):
+    module = _import_sa_bench_module("benchmark_serving")
+
+    monkeypatch.delenv("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS", raising=False)
+    assert module._profile_request_extra_body(ignore_eos=True, output_len=1024) is None
+
+    monkeypatch.setenv("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS", "1")
+    assert module._profile_request_extra_body(ignore_eos=False, output_len=1024) is None
+    assert module._profile_request_extra_body(ignore_eos=True, output_len=1024) == {
+        "min_tokens": 1024
+    }
