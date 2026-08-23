@@ -872,6 +872,14 @@ class ProfilingConfig:
             for arg in (self.extra_nsys_args or [])
         )
 
+    @property
+    def has_extra_nsys_capture_range_end(self) -> bool:
+        """Whether extra arguments explicitly select capture-end behavior."""
+        return any(
+            arg == "--capture-range-end" or arg.startswith("--capture-range-end=")
+            for arg in (self.extra_nsys_args or [])
+        )
+
     def _get_nsys_prefix_trtllm(self, output_file: str) -> list[str]:
         """Get nsys command prefix for TRTLLM workers.
 
@@ -977,12 +985,9 @@ class ProfilingConfig:
         ]
         if not self.has_extra_nsys_capture_range:
             cmd += ["-c", "cudaProfilerApi"]
-        cmd += [
-            "--capture-range-end",
-            "stop",
-            "--force-overwrite",
-            "true",
-        ]
+        if not self.has_extra_nsys_capture_range_end:
+            cmd += ["--capture-range-end", "stop"]
+        cmd += ["--force-overwrite", "true"]
 
         if self.extra_nsys_args:
             cmd.extend(self.extra_nsys_args)

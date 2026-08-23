@@ -89,6 +89,26 @@ class TestProfilingConfig:
             assert len(capture_selectors) == 1
             assert "agentx_decode_capture" in " ".join(prefix)
 
+    def test_nsys_extra_args_can_replace_capture_range_end(self):
+        from srtctl.core.schema import ProfilingConfig
+
+        profiling = ProfilingConfig(
+            type="nsys",
+            extra_nsys_args=[
+                "-c",
+                "nvtx",
+                "-p",
+                "agentx_decode_capture@*",
+                "--capture-range-end",
+                "repeat:1:async",
+            ],
+        )
+        prefix = profiling.get_nsys_prefix(
+            "/output/test", frontend_type="dynamo", backend_type="sglang"
+        )
+        assert prefix.count("--capture-range-end") == 1
+        assert prefix[prefix.index("--capture-range-end") + 1] == "repeat:1:async"
+
     def test_nsys_trtllm_prefix_includes_extra_args(self):
         """TRTLLM nsys wrap should honor extra_nsys_args (same ordering as default path: before -o)."""
         from srtctl.core.schema import ProfilingConfig
