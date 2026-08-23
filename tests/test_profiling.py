@@ -67,6 +67,28 @@ class TestProfilingConfig:
         stats_idx = prefix.index("--stats=true")
         assert stats_idx < o_idx
 
+    @pytest.mark.parametrize(
+        "capture_args",
+        [
+            ["-c", "nvtx", "-p", "agentx_decode_capture"],
+            ["--capture-range=nvtx", "--nvtx-capture=agentx_decode_capture"],
+        ],
+    )
+    def test_nsys_extra_args_can_replace_default_capture_range(self, capture_args):
+        """An explicit capture range must replace, not duplicate, cudaProfilerApi."""
+        from srtctl.core.schema import ProfilingConfig
+
+        profiling = ProfilingConfig(type="nsys", extra_nsys_args=capture_args)
+
+        for backend_type in ("sglang", "trtllm"):
+            prefix = profiling.get_nsys_prefix("/output/test", backend_type=backend_type)
+            assert "cudaProfilerApi" not in prefix
+            capture_selectors = [
+                arg for arg in prefix if arg in ("-c", "--capture-range") or arg.startswith(("-c=", "--capture-range="))
+            ]
+            assert len(capture_selectors) == 1
+            assert "agentx_decode_capture" in " ".join(prefix)
+
     def test_nsys_trtllm_prefix_includes_extra_args(self):
         """TRTLLM nsys wrap should honor extra_nsys_args (same ordering as default path: before -o)."""
         from srtctl.core.schema import ProfilingConfig

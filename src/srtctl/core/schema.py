@@ -864,6 +864,14 @@ class ProfilingConfig:
         """
         return os.environ.get("SRTCTL_NSYS_BIN", "nsys")
 
+    @property
+    def has_extra_nsys_capture_range(self) -> bool:
+        """Whether extra arguments explicitly select the Nsight capture trigger."""
+        return any(
+            arg in ("-c", "--capture-range") or arg.startswith(("-c=", "--capture-range="))
+            for arg in (self.extra_nsys_args or [])
+        )
+
     def _get_nsys_prefix_trtllm(self, output_file: str) -> list[str]:
         """Get nsys command prefix for TRTLLM workers.
 
@@ -892,11 +900,10 @@ class ProfilingConfig:
                 "cuda,nvtx,ucx",
                 "--sample=none",
                 "--cuda-graph-trace=node",
-                "-c",
-                "cudaProfilerApi",
-                "--capture-range-end",
-                "stop",
             ]
+            if not self.has_extra_nsys_capture_range:
+                cmd += ["-c", "cudaProfilerApi"]
+            cmd += ["--capture-range-end", "stop"]
 
         if self.extra_nsys_args:
             cmd.extend(self.extra_nsys_args)
@@ -967,8 +974,10 @@ class ProfilingConfig:
             "-t",
             "cuda,nvtx",
             "--cuda-graph-trace=node",
-            "-c",
-            "cudaProfilerApi",
+        ]
+        if not self.has_extra_nsys_capture_range:
+            cmd += ["-c", "cudaProfilerApi"]
+        cmd += [
             "--capture-range-end",
             "stop",
             "--force-overwrite",
