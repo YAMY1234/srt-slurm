@@ -22,6 +22,7 @@ class TestProfilingConfig:
         assert profiling.is_nsys is False
         assert profiling.is_torch is False
         assert profiling.type == "none"
+        assert profiling.cuda_graph_trace == "node"
 
     def test_nsys_profiling(self):
         """Test nsys profiling configuration."""
@@ -68,6 +69,27 @@ class TestProfilingConfig:
         o_idx = prefix.index("-o")
         stats_idx = prefix.index("--stats=true")
         assert stats_idx < o_idx
+
+    def test_nsys_cuda_graph_trace_modifiers_are_explicit(self):
+        """CUDA 13/HES callers can constrain tracing to host-launched graphs."""
+        from srtctl.core.schema import ProfilingConfig
+
+        profiling = ProfilingConfig(
+            type="nsys",
+            cuda_graph_trace="node:host-only:nvtx-precapture",
+        )
+
+        expected = "--cuda-graph-trace=node:host-only:nvtx-precapture"
+        assert expected in profiling.get_nsys_prefix(
+            "/out/sglang", frontend_type="dynamo", backend_type="sglang"
+        )
+        assert expected in profiling.get_nsys_prefix("/out/trt", backend_type="trtllm")
+        assert expected in ProfilingConfig(
+            type="nsys-time",
+            delay_secs=1,
+            duration_secs=1,
+            cuda_graph_trace="node:host-only:nvtx-precapture",
+        ).get_nsys_prefix("/out/time", backend_type="vllm")
 
     def test_nsys_explicit_nvtx_capture_replaces_default_selector(self):
         """An explicit NVTX selector must not be combined with cudaProfilerApi."""

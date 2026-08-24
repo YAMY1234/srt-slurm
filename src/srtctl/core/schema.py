@@ -793,6 +793,11 @@ class ProfilingConfig:
     # Extra arguments passed to nsys profile (appended before `-o`; see get_nsys_prefix)
     extra_nsys_args: list[str] | None = None
 
+    # CUDA Graph trace granularity and optional Nsight modifiers. Keep the
+    # historical node-level default, while allowing callers on CUDA 13/HES to
+    # explicitly constrain launch origin or pre-capture graph metadata.
+    cuda_graph_trace: str = "node"
+
     # TRT-LLM MPI ranks to wrap with nsys. None preserves the historical all-rank
     # behavior; a subset limits profiler injection while every rank still runs
     # the identical engine command.
@@ -936,7 +941,7 @@ class ProfilingConfig:
                 "-t",
                 "cuda,nvtx",
                 "--sample=none",
-                "--cuda-graph-trace=node",
+                f"--cuda-graph-trace={self.cuda_graph_trace}",
             ]
             if self.delay_secs is not None:
                 cmd += ["--delay", str(self.delay_secs)]
@@ -950,7 +955,7 @@ class ProfilingConfig:
                 "-t",
                 "cuda,nvtx",
                 "--sample=none",
-                "--cuda-graph-trace=node",
+                f"--cuda-graph-trace={self.cuda_graph_trace}",
                 "-c",
                 "cudaProfilerApi",
                 "--capture-range-end",
@@ -1006,7 +1011,7 @@ class ProfilingConfig:
                 "profile",
                 "-t",
                 "cuda,nvtx",
-                "--cuda-graph-trace=node",
+                f"--cuda-graph-trace={self.cuda_graph_trace}",
                 "--force-overwrite",
                 "true",
             ]
@@ -1033,7 +1038,7 @@ class ProfilingConfig:
             "profile",
             "-t",
             "cuda,nvtx",
-            "--cuda-graph-trace=node",
+            f"--cuda-graph-trace={self.cuda_graph_trace}",
         ]
         if not capture_selector_overridden:
             cmd.extend(
