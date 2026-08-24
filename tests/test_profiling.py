@@ -41,9 +41,14 @@ class TestProfilingConfig:
         assert "profile" in prefix
         assert "/output/test" in prefix
 
-        # Dynamo frontend requires trace-fork-before-exec, sglangrouter does not.
+        # Generic Dynamo frontends keep the legacy fork tracing behavior, but
+        # SGLang uses multiprocessing spawn and must attach after exec.
         prefix_dynamo = profiling.get_nsys_prefix("/output/test", frontend_type="dynamo")
         assert "--trace-fork-before-exec=true" in prefix_dynamo
+        prefix_dynamo_sglang = profiling.get_nsys_prefix(
+            "/output/test", frontend_type="dynamo", backend_type="sglang"
+        )
+        assert "--trace-fork-before-exec=true" not in prefix_dynamo_sglang
         prefix_router = profiling.get_nsys_prefix("/output/test", frontend_type="sglangrouter")
         assert "--trace-fork-before-exec=true" not in prefix_router
 
@@ -124,7 +129,11 @@ class TestProfilingConfig:
         # Output file is the last token (-o <output>).
         assert prefix[-1] == "/out/w0"
 
-        # sglangrouter / non-dynamo frontend omits the fork flag.
+        # SGLang under Dynamo and sglangrouter both omit the unsafe fork flag.
+        prefix_sglang = profiling.get_nsys_prefix(
+            "/out/w0", frontend_type="dynamo", backend_type="sglang"
+        )
+        assert "--trace-fork-before-exec=true" not in prefix_sglang
         prefix_router = profiling.get_nsys_prefix("/out/w0", frontend_type="sglangrouter", backend_type="vllm")
         assert "--trace-fork-before-exec=true" not in prefix_router
 

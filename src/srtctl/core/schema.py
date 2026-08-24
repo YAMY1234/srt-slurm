@@ -968,8 +968,9 @@ class ProfilingConfig:
 
         Args:
             output_file: Path for nsys output file (without extension)
-            frontend_type: Frontend type (e.g., "dynamo", "sglang"). When set to "dynamo"
-                with a non-trtllm backend, adds --trace-fork-before-exec=true.
+            frontend_type: Frontend type (e.g., "dynamo", "sglang"). Dynamo
+                backends that do not use SGLang's spawn-based scheduler process
+                model add --trace-fork-before-exec=true.
             backend_type: Backend type (e.g., "trtllm", "sglang"). When set to "trtllm",
                 uses TRTLLM-specific nsys flags (ucx traces, --kill none, --wait all).
 
@@ -1004,7 +1005,7 @@ class ProfilingConfig:
             if self.extra_nsys_args:
                 cmd.extend(self.extra_nsys_args)
             cmd.extend(["-o", output_file])
-            if frontend_type == "dynamo":
+            if frontend_type == "dynamo" and backend_type != "sglang":
                 cmd.insert(-2, "--trace-fork-before-exec=true")
             return cmd
 
@@ -1028,7 +1029,12 @@ class ProfilingConfig:
 
         cmd.extend(["-o", output_file])
 
-        if frontend_type == "dynamo":
+        # SGLang explicitly uses multiprocessing "spawn" for scheduler ranks,
+        # so Nsight's normal process-tree injection traces them after exec.  Do
+        # not trace the fork-before-exec interval: NVIDIA documents that mode
+        # as undefined and potentially deadlocking, which is especially risky
+        # around SGLang's rank-synchronous CUDA Graph replay.
+        if frontend_type == "dynamo" and backend_type != "sglang":
             cmd.insert(-2, "--trace-fork-before-exec=true")
 
         return cmd
