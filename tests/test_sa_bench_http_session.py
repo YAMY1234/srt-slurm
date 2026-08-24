@@ -534,9 +534,4 @@ def test_fixed_shape_profile_extra_body_is_explicitly_opt_in(monkeypatch):
     assert module._profile_request_extra_body(ignore_eos=True, output_len=1024) == {
         "ignore_eos": True,
         "min_tokens": 1024,
-        "stop_conditions": {
-            "max_tokens": 1024,
-            "min_tokens": 1024,
-            "ignore_eos": True,
-        },
     }

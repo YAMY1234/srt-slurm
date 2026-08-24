@@ -431,7 +431,11 @@ async def async_request_dynamo_completions(
                     output.generated_text = generated_text
                     output.latency = most_recent_timestamp - st
                 else:
-                    output.error = response.reason or ""
+                    response_body = await response.text()
+                    output.error = (
+                        f"HTTP {response.status} {response.reason or ''}: "
+                        f"{response_body[:2048]}"
+                    )
                     output.success = False
         except Exception:
             output.success = False

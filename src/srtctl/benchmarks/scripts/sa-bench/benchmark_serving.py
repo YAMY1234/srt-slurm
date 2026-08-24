@@ -136,21 +136,14 @@ def _profile_request_extra_body(*, ignore_eos: bool, output_len: int) -> dict | 
     """Return opt-in exact-output controls for fixed-shape profiling."""
 
     if ignore_eos and os.environ.get("SA_BENCH_FORCE_MIN_OUTPUT_TOKENS") == "1":
-        # Both engines consume the OpenAI-compatible top-level fields. TRT-LLM
-        # 1.3's Dynamo handler additionally consumes the nested worker envelope
-        # after P/D routing; SGLang rejects that TRT-only field as a bad request.
-        # The producer therefore selects the envelope explicitly by engine.
-        extra_body = {
+        # Both Dynamo frontends validate the OpenAI-compatible request before
+        # routing it to an engine worker. Keep exact-output controls at the
+        # supported top level; TRT-LLM's frontend rejects an extra nested
+        # ``stop_conditions`` envelope with HTTP 400 before model execution.
+        return {
             "ignore_eos": True,
             "min_tokens": output_len,
         }
-        if os.environ.get("PROFILE_ENGINE") == "trtllm":
-            extra_body["stop_conditions"] = {
-                "max_tokens": output_len,
-                "min_tokens": output_len,
-                "ignore_eos": True,
-            }
-        return extra_body
     return None
 
 
