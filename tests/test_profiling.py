@@ -41,14 +41,13 @@ class TestProfilingConfig:
         assert "profile" in prefix
         assert "/output/test" in prefix
 
-        # Generic Dynamo frontends keep the legacy fork tracing behavior, but
-        # SGLang uses multiprocessing spawn and must attach after exec.
+        # Dynamo backends require child-rank CUDA activity, including SGLang.
         prefix_dynamo = profiling.get_nsys_prefix("/output/test", frontend_type="dynamo")
         assert "--trace-fork-before-exec=true" in prefix_dynamo
         prefix_dynamo_sglang = profiling.get_nsys_prefix(
             "/output/test", frontend_type="dynamo", backend_type="sglang"
         )
-        assert "--trace-fork-before-exec=true" not in prefix_dynamo_sglang
+        assert "--trace-fork-before-exec=true" in prefix_dynamo_sglang
         prefix_router = profiling.get_nsys_prefix("/output/test", frontend_type="sglangrouter")
         assert "--trace-fork-before-exec=true" not in prefix_router
 
@@ -93,7 +92,7 @@ class TestProfilingConfig:
         assert prefix.count("-c") == 1
         assert prefix[prefix.index("-c") + 1] == "nvtx"
         assert "cudaProfilerApi" not in prefix
-        assert "--trace-fork-before-exec=true" not in prefix
+        assert "--trace-fork-before-exec=true" in prefix
 
     def test_nsys_trtllm_prefix_includes_extra_args(self):
         """TRTLLM nsys wrap should honor extra_nsys_args (same ordering as default path: before -o)."""
@@ -152,11 +151,11 @@ class TestProfilingConfig:
         # Output file is the last token (-o <output>).
         assert prefix[-1] == "/out/w0"
 
-        # SGLang under Dynamo and sglangrouter both omit the unsafe fork flag.
+        # SGLang under Dynamo needs the fork flag; sglangrouter does not.
         prefix_sglang = profiling.get_nsys_prefix(
             "/out/w0", frontend_type="dynamo", backend_type="sglang"
         )
-        assert "--trace-fork-before-exec=true" not in prefix_sglang
+        assert "--trace-fork-before-exec=true" in prefix_sglang
         prefix_router = profiling.get_nsys_prefix("/out/w0", frontend_type="sglangrouter", backend_type="vllm")
         assert "--trace-fork-before-exec=true" not in prefix_router
 
