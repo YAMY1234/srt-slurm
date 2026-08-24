@@ -72,6 +72,29 @@ class TestProfilingConfig:
         stats_idx = prefix.index("--stats=true")
         assert stats_idx < o_idx
 
+    def test_nsys_explicit_nvtx_capture_replaces_default_selector(self):
+        """An explicit NVTX selector must not be combined with cudaProfilerApi."""
+        from srtctl.core.schema import ProfilingConfig
+
+        profiling = ProfilingConfig(
+            type="nsys",
+            extra_nsys_args=[
+                "-c",
+                "nvtx",
+                "-p",
+                "agentx_decode_capture@*",
+                "--capture-range-end",
+                "repeat:1:async",
+            ],
+        )
+        prefix = profiling.get_nsys_prefix(
+            "/out/w0", frontend_type="dynamo", backend_type="sglang"
+        )
+        assert prefix.count("-c") == 1
+        assert prefix[prefix.index("-c") + 1] == "nvtx"
+        assert "cudaProfilerApi" not in prefix
+        assert "--trace-fork-before-exec=true" not in prefix
+
     def test_nsys_trtllm_prefix_includes_extra_args(self):
         """TRTLLM nsys wrap should honor extra_nsys_args (same ordering as default path: before -o)."""
         from srtctl.core.schema import ProfilingConfig

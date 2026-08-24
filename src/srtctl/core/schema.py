@@ -1009,20 +1009,31 @@ class ProfilingConfig:
                 cmd.insert(-2, "--trace-fork-before-exec=true")
             return cmd
 
-        # SGLang / default path — keep existing behavior
+        # SGLang / default path. An explicit capture selector in
+        # extra_nsys_args replaces the cudaProfilerApi default; passing both
+        # selectors makes Nsight reject the command before the backend starts.
+        capture_selector_overridden = any(
+            arg in {"-c", "--capture-range"}
+            or arg.startswith("--capture-range=")
+            for arg in (self.extra_nsys_args or [])
+        )
         cmd = [
             self.nsys_binary,
             "profile",
             "-t",
             "cuda,nvtx",
             "--cuda-graph-trace=node",
-            "-c",
-            "cudaProfilerApi",
-            "--capture-range-end",
-            "stop",
-            "--force-overwrite",
-            "true",
         ]
+        if not capture_selector_overridden:
+            cmd.extend(
+                [
+                    "-c",
+                    "cudaProfilerApi",
+                    "--capture-range-end",
+                    "stop",
+                ]
+            )
+        cmd.extend(["--force-overwrite", "true"])
 
         if self.extra_nsys_args:
             cmd.extend(self.extra_nsys_args)
