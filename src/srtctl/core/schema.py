@@ -802,6 +802,11 @@ class ProfilingConfig:
     # all-worker behavior.
     trtllm_profile_workers: list[int] | None = None
 
+    # SGLang's CUDA-owning scheduler ranks are spawned below the Dynamo worker.
+    # Wrap those spawned Python executables directly instead of relying on
+    # Nsight's unsafe fork-before-exec tracing of the outer worker.
+    sglang_scheduler_nsys: bool = False
+
     # Phase-specific profiling step configs (not used for nsys-time)
     prefill: ProfilingPhaseConfig | None = None
     decode: ProfilingPhaseConfig | None = None
@@ -842,7 +847,7 @@ class ProfilingConfig:
             return self.aggregated
         return None
 
-    def should_wrap_nsys(self, mode: str) -> bool:
+    def should_wrap_nsys(self, mode: str, *, backend_type: str | None = None) -> bool:
         """Whether an nsys process should wrap this worker phase.
 
         Time-based profiling applies to every worker. Iteration-based profiling
@@ -850,6 +855,8 @@ class ProfilingConfig:
         disaggregated recipe capture decode without perturbing prefill/KV transfer.
         """
         if not self.is_nsys:
+            return False
+        if backend_type == "sglang" and self.sglang_scheduler_nsys:
             return False
         if self.is_nsys_time:
             return True
@@ -892,6 +899,11 @@ class ProfilingConfig:
             # Harmless on SGLang workers (unknown env vars are ignored).
             env["TLLM_PROFILE_START_STOP"] = f"{phase_config.start_step}-{phase_config.stop_step}"
             env["TLLM_LLMAPI_ENABLE_NVTX"] = "1"
+
+            if self.sglang_scheduler_nsys:
+                env["SGLANG_NSYS_SCHEDULER_WRAPPER"] = "1"
+                env["SGLANG_NSYS_SCHEDULER_OUTPUT_DIR"] = f"{profile_dir}/{mode}"
+                env["SGLANG_NSYS_BINARY"] = self.nsys_binary
 
         return env
 
@@ -1013,8 +1025,7 @@ class ProfilingConfig:
         # extra_nsys_args replaces the cudaProfilerApi default; passing both
         # selectors makes Nsight reject the command before the backend starts.
         capture_selector_overridden = any(
-            arg in {"-c", "--capture-range"}
-            or arg.startswith("--capture-range=")
+            arg in {"-c", "--capture-range"} or arg.startswith("--capture-range=")
             for arg in (self.extra_nsys_args or [])
         )
         cmd = [

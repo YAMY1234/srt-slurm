@@ -139,7 +139,7 @@ class WorkerStageMixin:
         nsys_prefix = None
         if profiling.enabled:
             (self.runtime.log_dir / "profiles" / mode).mkdir(parents=True, exist_ok=True)
-        if profiling.is_nsys and profiling.should_wrap_nsys(mode):
+        if profiling.is_nsys and profiling.should_wrap_nsys(mode, backend_type=self.config.backend_type):
             gpu_label = process.cuda_visible_devices.replace(",", "-")
             nsys_output = f"/logs/profiles/{mode}/{process.node}_{mode}_w{index}_profile_gpu{gpu_label}"
             nsys_prefix = profiling.get_nsys_prefix(
@@ -293,7 +293,7 @@ class WorkerStageMixin:
         nsys_prefix = None
         if profiling.enabled:
             (self.runtime.log_dir / "profiles" / mode).mkdir(parents=True, exist_ok=True)
-        if profiling.is_nsys and profiling.should_wrap_nsys(mode):
+        if profiling.is_nsys and profiling.should_wrap_nsys(mode, backend_type=self.config.backend_type):
             nsys_output = f"/logs/profiles/{mode}/{leader.node}_{mode}_w{index}_profile_rank%q{{SLURM_PROCID}}"
             nsys_prefix = profiling.get_nsys_prefix(
                 nsys_output, frontend_type=self.config.frontend.type, backend_type=self.config.backend_type

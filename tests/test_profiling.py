@@ -44,9 +44,7 @@ class TestProfilingConfig:
         # Dynamo backends require child-rank CUDA activity, including SGLang.
         prefix_dynamo = profiling.get_nsys_prefix("/output/test", frontend_type="dynamo")
         assert "--trace-fork-before-exec=true" in prefix_dynamo
-        prefix_dynamo_sglang = profiling.get_nsys_prefix(
-            "/output/test", frontend_type="dynamo", backend_type="sglang"
-        )
+        prefix_dynamo_sglang = profiling.get_nsys_prefix("/output/test", frontend_type="dynamo", backend_type="sglang")
         assert "--trace-fork-before-exec=true" in prefix_dynamo_sglang
         prefix_router = profiling.get_nsys_prefix("/output/test", frontend_type="sglangrouter")
         assert "--trace-fork-before-exec=true" not in prefix_router
@@ -86,9 +84,7 @@ class TestProfilingConfig:
                 "repeat:1:async",
             ],
         )
-        prefix = profiling.get_nsys_prefix(
-            "/out/w0", frontend_type="dynamo", backend_type="sglang"
-        )
+        prefix = profiling.get_nsys_prefix("/out/w0", frontend_type="dynamo", backend_type="sglang")
         assert prefix.count("-c") == 1
         assert prefix[prefix.index("-c") + 1] == "nvtx"
         assert "cudaProfilerApi" not in prefix
@@ -129,6 +125,18 @@ class TestProfilingConfig:
         assert time_profiling.should_wrap_nsys("prefill") is True
         assert time_profiling.should_wrap_nsys("decode") is True
 
+        scheduler_profiling = ProfilingConfig(
+            type="nsys",
+            decode=ProfilingPhaseConfig(start_step=64, stop_step=96),
+            sglang_scheduler_nsys=True,
+        )
+        assert scheduler_profiling.should_wrap_nsys("decode", backend_type="sglang") is False
+        assert scheduler_profiling.should_wrap_nsys("decode", backend_type="vllm")
+        env = scheduler_profiling.get_env_vars("decode", "/logs/profiles")
+        assert env["SGLANG_NSYS_SCHEDULER_WRAPPER"] == "1"
+        assert env["SGLANG_NSYS_SCHEDULER_OUTPUT_DIR"] == "/logs/profiles/decode"
+        assert env["SGLANG_NSYS_BINARY"] == "nsys"
+
     def test_nsys_time_vllm_dynamo_path(self, monkeypatch):
         """nsys-time on a non-TRTLLM backend (vllm) drives capture purely via
         --delay/--duration (no cudaProfilerApi range), and adds
@@ -152,9 +160,7 @@ class TestProfilingConfig:
         assert prefix[-1] == "/out/w0"
 
         # SGLang under Dynamo needs the fork flag; sglangrouter does not.
-        prefix_sglang = profiling.get_nsys_prefix(
-            "/out/w0", frontend_type="dynamo", backend_type="sglang"
-        )
+        prefix_sglang = profiling.get_nsys_prefix("/out/w0", frontend_type="dynamo", backend_type="sglang")
         assert "--trace-fork-before-exec=true" in prefix_sglang
         prefix_router = profiling.get_nsys_prefix("/out/w0", frontend_type="sglangrouter", backend_type="vllm")
         assert "--trace-fork-before-exec=true" not in prefix_router
