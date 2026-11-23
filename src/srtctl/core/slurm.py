@@ -776,6 +776,11 @@ def start_srun_process(
             timeout_seconds=container_prepare_timeout_seconds,
         )
 
+    iteration = os.environ.get("SRTCTL_ITERATION_PREFIX", "")
+    if iteration:
+        if not re.fullmatch(r"aria-[0-9a-f]{16}-", iteration):
+            raise ValueError("invalid holder iteration prefix")
+        step_name = iteration + (step_name or "host")
     if step_name:
         srun_cmd.append(f"--job-name={step_name}")
 

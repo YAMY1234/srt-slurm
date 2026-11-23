@@ -93,14 +93,14 @@ unset aria_host_path aria_native_path aria_path_entry
 # starts, is bounded before uv/bootstrap, image import, JIT or model work.
 # Site/scheduler Prolog before batch-script entry is outside this bound.
 export ARIA_NIC_PREFLIGHT_EPOCH=$(date +%s)
-export SRTCTL_OUTPUT_DIR="{{ output_base }}/${SLURM_JOB_ID}"
-timeout --signal=TERM --kill-after=2s 55s srun --overlap --kill-on-bad-exit=1 --nodes="${SLURM_JOB_NUM_NODES}" --ntasks="${SLURM_JOB_NUM_NODES}" --ntasks-per-node=1 bash -c {{ config_environment['ARIA_NIC_PREFLIGHT_COMMAND'] }}
+export SRTCTL_OUTPUT_DIR="{{ output_base }}/${SRTCTL_ITERATION_OUTPUT_ID:-${SLURM_JOB_ID}}"
+timeout --signal=TERM --kill-after=2s 55s srun ${SRTCTL_ITERATION_PREFIX:+--job-name=${SRTCTL_ITERATION_PREFIX}nic} --overlap --kill-on-bad-exit=1 --nodes="${SLURM_JOB_NUM_NODES}" --ntasks="${SLURM_JOB_NUM_NODES}" --ntasks-per-node=1 bash -c {{ config_environment['ARIA_NIC_PREFLIGHT_COMMAND'] }}
 {% endif %}
 
 # Setup directories
 SRTCTL_SOURCE="{{ srtctl_source }}"
 OUTPUT_BASE="{{ output_base }}"
-OUTPUT_DIR="${OUTPUT_BASE}/${SLURM_JOB_ID}"
+OUTPUT_DIR="${OUTPUT_BASE}/${SRTCTL_ITERATION_OUTPUT_ID:-${SLURM_JOB_ID}}"
 LOG_DIR="${OUTPUT_DIR}/logs"
 mkdir -p "${LOG_DIR}"
 {% if staged_config_dir %}
@@ -118,7 +118,7 @@ exec 2>&1
 echo "=========================================="
 echo "🚀 srtctl {% if serve_only %}Serve-Only{% else %}Sweep{% endif %} Orchestrator"
 echo "=========================================="
-echo "Job ID: ${SLURM_JOB_ID}"
+echo "Job ID: ${SRTCTL_ITERATION_OUTPUT_ID:-${SLURM_JOB_ID}}"
 echo "Config: {{ config_path }}"
 echo "Nodes: ${SLURM_JOB_NUM_NODES}"
 echo "CPUs per node: ${SLURM_JOB_CPUS_PER_NODE:-unknown}"

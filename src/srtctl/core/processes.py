@@ -275,6 +275,32 @@ NamedProcesses = dict[str, ManagedProcess]
 def list_step_ids(job_id: str | None = None, *, unique_names: set[str] | None = None) -> dict[str, str] | None:
     """``{step name: <job>.<step>}`` for the running steps of this job; None when Slurm cannot be asked."""
     job_id = job_id or os.environ.get("SLURM_JOB_ID") or os.environ.get("SLURM_JOBID")
+    prefix = os.environ.get("SRTCTL_ITERATION_PREFIX", "")
+    if prefix:
+        if not job_id or not re.fullmatch(r"aria-[0-9a-f]{16}-", prefix):
+            raise ValueError("invalid holder iteration identity")
+        # Overlapping steps can be invisible in squeue; use the controller.
+        try:
+            result = subprocess.run(
+                ["scontrol", "show", "step", "-o", job_id],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if result.returncode != 0:
+                return None
+            steps = {}
+            for line in result.stdout.splitlines():
+                fields = dict(re.findall(r"(?:^|\s)(StepId|Name|State)=(\S+)", line))
+                sid, name = fields.get("StepId", ""), fields.get("Name", "")
+                if (re.fullmatch(re.escape(job_id) + r"\.\d+", sid)
+                        and name.startswith(prefix) and fields.get("State") in ("RUNNING", "COMPLETING", "SUSPENDED")):
+                    short = name[len(prefix):]
+                    if unique_names is not None and short in unique_names and short in steps:
+                        logger.warning("Ambiguous Slurm step name %s", short)
+                        return None
+                    steps.setdefault(short, sid)
+            return steps
+        except (OSError, subprocess.TimeoutExpired):
+            return None
     if not job_id or shutil.which("squeue") is None:
         return None
     try:
@@ -324,6 +350,13 @@ def signal_step(
     if shutil.which("scancel") is None:
         return False  # not under Slurm (tests, the mock): the caller signals srun directly
     step_id = step_ids.get(step_name) if step_ids is not None else find_step_id(step_name)
+    prefix = os.environ.get("SRTCTL_ITERATION_PREFIX", "")
+    if prefix and step_id is not None:
+        # Even an explicitly supplied map cannot signal a holder or another job.
+        job = os.environ.get("SLURM_JOB_ID") or os.environ.get("SLURM_JOBID") or ""
+        own = list_step_ids(job)
+        if not re.fullmatch(re.escape(job) + r"\.\d+", step_id) or not own or own.get(step_name) != step_id:
+            return False
     if step_id is None:
         logger.warning("No running step named %s found; falling back to signalling srun", step_name)
         return False
