@@ -32,6 +32,13 @@ if [ ! -d "$SRC" ]; then
     exit 1
 fi
 mkdir -p "$DEST"
+# One copy per destination at a time (ARIA claim slots share a node): a second job waits here, then finds the manifest
+# match below instead of copying over files the first job's workers already read.
+exec 9>"$DEST.lock"
+if ! flock -w "${STAGE_LOCK_S:-3600}" 9; then
+    echo "[stage:$HOST] ERROR: no lock on $DEST.lock within ${STAGE_LOCK_S:-3600}s" >&2
+    exit 1
+fi
 
 # name+size manifest (dereferences symlinks); relative paths, sorted.
 manifest() { (cd "$1" && find -L . -type f -printf '%P\t%s\n' 2>/dev/null | LC_ALL=C sort); }
