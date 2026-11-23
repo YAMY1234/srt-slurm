@@ -73,7 +73,7 @@ from srtctl.core.power.contract import (
 from srtctl.core.power.mapping import DCGM_POWER_MAPPING, PowerMetricMapping
 from srtctl.core.roles import COLOCATE, PER_ROLE_ENGINE_KEYS, ROLE_NAMES, ROLE_TO_MODE
 from srtctl.core.source import DynamoSourceConfig, is_commit_sha
-from srtctl.ports import DYNAMO_SIDECAR_GRPC_PORT
+from srtctl.ports import DYNAMO_SIDECAR_GRPC_PORT, PORT_OFFSET
 from srtctl.services.config import ServiceConfig
 
 if TYPE_CHECKING:
@@ -1750,14 +1750,14 @@ class TelemetryExporterConfig:
 # resolves these fields.
 DEFAULT_DCGM_EXPORTER = TelemetryExporterConfig(
     container_image="nvcr.io#nvidia/k8s/dcgm-exporter:3.3.9-3.6.1-ubuntu22.04",
-    port=9401,
+    port=9401 + PORT_OFFSET,
     # No command: the tachometer launch derives --collect-interval from
     # observability.tachometer.collect_interval_ms so the exporter samples
     # exactly as often as it is scraped. An explicit command still wins.
 )
 DEFAULT_NODE_EXPORTER = TelemetryExporterConfig(
     container_image="quay.io#prometheus/node-exporter:v1.8.2",
-    port=9101,
+    port=9101 + PORT_OFFSET,
 )
 # Per-process and per-thread host telemetry from /proc: CPU seconds by mode,
 # thread count and thread CPU by thread name, context switches, RSS, open fds --
@@ -1775,7 +1775,7 @@ DEFAULT_NODE_EXPORTER = TelemetryExporterConfig(
 # a shell and leave `binary` unset to get the container launch.
 DEFAULT_PROCESS_EXPORTER = TelemetryExporterConfig(
     container_image="",
-    port=9256,
+    port=9256 + PORT_OFFSET,
     binary="configs/process-exporter",
 )
 
@@ -2058,7 +2058,7 @@ class CpuPowerExporterConfig:
     """
 
     # Port the exporter listens on and the head-node collector scrapes.
-    port: int = 9405
+    port: int = 9405 + PORT_OFFSET
     source: CpuPowerExporterSource = "auto"
 
     Schema: ClassVar[type[Schema]] = Schema

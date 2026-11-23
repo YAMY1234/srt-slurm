@@ -7,6 +7,8 @@ Fixed ports are plain constants. Per-process ports are ``PortKind`` ranges at
 the bottom of this module, handed out by ``srtctl.core.topology.NodePortAllocator``.
 """
 
+import dataclasses
+import os
 from dataclasses import dataclass
 
 # Shared infrastructure services.
@@ -168,3 +170,15 @@ TOKENSPEED_PORTS = PortKind("tokenspeed", TOKENSPEED_PORT_BASE, TOKENSPEED_PORT_
 # SMG binds one handshake per endpoint on the frontend node, including remote workers.
 TOKENSPEED_ZMQ_PORTS = PortKind("tokenspeed_zmq", TOKENSPEED_ZMQ_PORT_BASE)
 TOKENSPEED_METRICS_PORTS = PortKind("tokenspeed_metrics", TOKENSPEED_METRICS_PORT_BASE, per_node=True)
+
+
+# An ARIA claim slot (one of several single-GPU iterations sharing a node) sets SRTCTL_PORT_OFFSET=<slot x stride> in the
+# orchestrator's environment: every port this module names moves by it, so the slots' servers, frontends and exporters
+# never collide on the node. Unset or 0: nothing changes.
+PORT_OFFSET = int(os.environ.get("SRTCTL_PORT_OFFSET") or 0)
+if PORT_OFFSET:
+    for _name, _value in list(globals().items()):
+        if isinstance(_value, PortKind):
+            globals()[_name] = dataclasses.replace(_value, base=_value.base + PORT_OFFSET)
+        elif type(_value) is int and "PORT" in _name and "STRIDE" not in _name and _name != "PORT_OFFSET":
+            globals()[_name] = _value + PORT_OFFSET
