@@ -78,6 +78,16 @@
 # Generated: {{ timestamp }}
 
 set -e
+# Submission uses a login-architecture venv. Keep its executables out of every
+# compute step, starting with the first preflight srun; retain site/Slurm paths.
+IFS=: read -r -a aria_host_path <<< "${PATH:-/usr/bin:/bin}"
+aria_native_path=""
+for aria_path_entry in "${aria_host_path[@]}"; do
+    case "${aria_path_entry%/}" in */srtctl-env/bin) continue ;; esac
+    aria_native_path="${aria_native_path:+${aria_native_path}:}${aria_path_entry}"
+done
+export PATH="${aria_native_path:-/usr/bin:/bin}"
+unset aria_host_path aria_native_path aria_path_entry
 {% if config_environment.get('ARIA_NIC_PREFLIGHT_COMMAND') %}
 # Hecate: the entire all-node bare-host gate, including a step that never
 # starts, is bounded before uv/bootstrap, image import, JIT or model work.
