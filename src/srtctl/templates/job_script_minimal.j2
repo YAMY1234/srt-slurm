@@ -189,8 +189,22 @@ cd "${SRTCTL_SOURCE}"
 # errors. The flock serializes only the venv init; the lock is released
 # before the actual sweep so jobs still run in parallel.
 flock -x "${SRTCTL_SOURCE}/.venv-compute.lock" uv sync --python 3.12 --no-dev
-uv run --python 3.12 --no-dev --no-sync -m srtctl.cli.do_sweep "${OUTPUT_DIR}/{{ runtime_config_filename }}"{% if serve_only %} --serve-only{% endif %}
-EXIT_CODE=$?
+# The orchestrator runs in the background so that a TERM or INT to this shell reaches it, once: `scancel --signal=TERM
+# --batch` (a cancel that lets the job end itself) or `#SBATCH --signal=B:TERM@<seconds>` ahead of the time limit. Its
+# handler stops the workers and its cleanup runs host_setup's teardown while the job can still start steps; this shell
+# waits for it. (A plain scancel ends the job at once: no step starts after it, so no teardown can run.)
+uv run --python 3.12 --no-dev --no-sync -m srtctl.cli.do_sweep "${OUTPUT_DIR}/{{ runtime_config_filename }}"{% if serve_only %} --serve-only{% endif %} &
+SWEEP_PID=$!
+SWEEP_SIGNALS=0
+trap 'SWEEP_SIGNALS=$((SWEEP_SIGNALS + 1)); if [ "$SWEEP_SIGNALS" = 1 ]; then echo "Batch shell: signal received, forwarding SIGTERM to the orchestrator (pid ${SWEEP_PID})"; kill -TERM "${SWEEP_PID}" 2>/dev/null; fi' TERM INT
+while :; do
+    SEEN_SIGNALS=$SWEEP_SIGNALS
+    wait "${SWEEP_PID}"
+    EXIT_CODE=$?
+    # a signal interrupts the wait, not the orchestrator: wait again for its own exit status
+    [ "$SWEEP_SIGNALS" != "$SEEN_SIGNALS" ] || break
+done
+trap - TERM INT
 set -e  # Re-enable exit-on-error
 
 echo ""

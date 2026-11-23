@@ -581,6 +581,11 @@ def setup_signal_handlers(
 
     def signal_handler(signum, frame):
         sig_name = signal.Signals(signum).name
+        if stop_event.is_set():
+            # Cleanup is already running (a first signal, or the job's own way out): a second signal must not
+            # abort it half-way, e.g. before host_setup's teardown has run.
+            logger.warning("Received signal %s during cleanup; letting it finish", sig_name)
+            return
         logger.warning("Received signal %s, initiating cleanup...", sig_name)
         registry.received_signal = sig_name
         stop_event.set()
