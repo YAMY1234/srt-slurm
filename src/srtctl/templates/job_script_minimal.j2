@@ -78,6 +78,14 @@
 # Generated: {{ timestamp }}
 
 set -e
+{% if config_environment.get('ARIA_NIC_PREFLIGHT_COMMAND') %}
+# Hecate: the entire all-node bare-host gate, including a step that never
+# starts, is bounded before uv/bootstrap, image import, JIT or model work.
+# Site/scheduler Prolog before batch-script entry is outside this bound.
+export ARIA_NIC_PREFLIGHT_EPOCH=$(date +%s)
+export SRTCTL_OUTPUT_DIR="{{ output_base }}/${SLURM_JOB_ID}"
+timeout --signal=TERM --kill-after=2s 55s srun --overlap --kill-on-bad-exit=1 --nodes="${SLURM_JOB_NUM_NODES}" --ntasks="${SLURM_JOB_NUM_NODES}" --ntasks-per-node=1 bash -c {{ config_environment['ARIA_NIC_PREFLIGHT_COMMAND'] }}
+{% endif %}
 
 # Setup directories
 SRTCTL_SOURCE="{{ srtctl_source }}"
