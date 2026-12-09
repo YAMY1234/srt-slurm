@@ -426,6 +426,47 @@ def test_srun_output_is_opened_in_append_mode() -> None:
     assert srun_cmd[srun_cmd.index("--open-mode") + 1] == "append"
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"nodelist": ["node01"]}, "/logs/%N_prefill_w0.out"),
+        ({"nodelist": ["node01"], "srun_options": {"error": "/logs/e.out"}}, "/logs/node01_prefill_w0.out"),
+        ({"nodelist": ["node01", "node02"], "nodes": 2}, "/logs/node01_prefill_w0.out"),
+        ({"nodelist": ["node01"], "ntasks": 4}, "/logs/node01_prefill_w0.out"),
+        ({"nodelist": ["node1"]}, "/logs/node01_prefill_w0.out"),
+        ({}, "/logs/node01_prefill_w0.out"),
+    ],
+)
+def test_srun_one_node_log_is_opened_on_its_node(kwargs, expected, monkeypatch) -> None:
+    """A one-node, one-task step names its log with %N, so slurmstepd writes it on the node, not through srun."""
+    monkeypatch.delenv("SRTCTL_NODE_LOCAL_LOGS", raising=False)
+    with (
+        patch("srtctl.core.slurm.get_slurm_job_id", return_value="12345"),
+        patch("srtctl.core.slurm._get_cluster_bash_preamble", return_value=None),
+        patch("subprocess.Popen") as mock_popen,
+    ):
+        mock_popen.return_value = MagicMock()
+        start_srun_process(["python3", "-m", "server"], output="/logs/node01_prefill_w0.out", **kwargs)
+
+    srun_cmd = mock_popen.call_args.args[0]
+    assert srun_cmd[srun_cmd.index("--output") + 1] == expected
+    assert srun_cmd[srun_cmd.index("--open-mode") + 1] == "append"
+
+
+def test_srun_node_local_log_switch_off(monkeypatch) -> None:
+    monkeypatch.setenv("SRTCTL_NODE_LOCAL_LOGS", "0")
+    with (
+        patch("srtctl.core.slurm.get_slurm_job_id", return_value="12345"),
+        patch("srtctl.core.slurm._get_cluster_bash_preamble", return_value=None),
+        patch("subprocess.Popen") as mock_popen,
+    ):
+        mock_popen.return_value = MagicMock()
+        start_srun_process(["python3", "-m", "server"], output="/logs/node01_frontend_0.out", nodelist=["node01"])
+
+    srun_cmd = mock_popen.call_args.args[0]
+    assert srun_cmd[srun_cmd.index("--output") + 1] == "/logs/node01_frontend_0.out"
+
+
 def test_srun_without_output_has_no_open_mode() -> None:
     with (
         patch("srtctl.core.slurm.get_slurm_job_id", return_value="12345"),

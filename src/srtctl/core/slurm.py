@@ -606,6 +606,35 @@ def resolve_container_name(
     )
 
 
+def node_local_output(
+    output: str,
+    *,
+    nodes: int,
+    ntasks: int,
+    nodelist: Sequence[str] | None,
+    srun_options: dict[str, str] | None,
+) -> str:
+    """The ``--output`` value for one step: ``<dir>/%N_<rest>`` when it logs to ``<dir>/<its node>_<rest>``.
+
+    Only for a one-node, one-task step with no separate ``--error``. ``%N`` expands to the same short host name, so
+    the file is the same, but slurmstepd then opens it on the compute node and the task writes it directly: a slow
+    or stopped srun client on the batch host can no longer fill stepd's forwarding buffers and block the task in
+    ``write()``. ``SRTCTL_NODE_LOCAL_LOGS=0`` keeps the plain name.
+    """
+    if os.environ.get("SRTCTL_NODE_LOCAL_LOGS", "1") == "0":
+        return output
+    options = srun_options or {}
+    if nodes != 1 or ntasks != 1 or not nodelist or len(nodelist) != 1 or "%" in output:
+        return output
+    if options.get("distribution") == "arbitrary" or "error" in options:
+        return output
+    node = nodelist[0]
+    head, sep, base = output.rpartition("/")
+    if not sep or not re.fullmatch(r"[A-Za-z0-9._-]+", node) or not base.startswith(node + "_"):
+        return output
+    return f"{head}/%N_{base[len(node) + 1 :]}"
+
+
 def start_srun_process(
     command: list[str],
     *,
@@ -718,7 +747,8 @@ def start_srun_process(
         srun_cmd.append(f"--het-group={het_group}")
 
     if output:
-        srun_cmd.extend(["--output", output])
+        local = node_local_output(output, nodes=nodes, ntasks=ntasks, nodelist=nodelist, srun_options=srun_options)
+        srun_cmd.extend(["--output", local])
         # Stream task output with O_APPEND so another process on the shared
         # filesystem can inject lines into a live log without srun overwriting
         # them on its next write — this is what lets the benchmark mark its
