@@ -349,6 +349,80 @@ class TestTieredCleanup:
             assert signal_step("anything") is False
 
 
+class _SharedHolder:
+    """A Slurm holder job carrying two runs whose steps have the same names (two srtctl runs on one claim)."""
+
+    HOST = "node-a"
+
+    def __init__(self, steps: list[tuple[str, str, str, int]]):
+        self.steps = {sid: (name, host, pid) for sid, name, host, pid in steps}  # running steps, in step-id order
+        self.signalled: list[str] = []
+
+    def run(self, cmd, **kwargs):
+        if cmd[0] == "squeue":
+            out = "".join(f"{sid} {name}\n" for sid, (name, _, _) in self.steps.items())
+        elif cmd[0] == "scontrol":
+            out = "".join(
+                f"StepId={sid} UserId=1 State=RUNNING Name={name} SrunHost:Pid={host}:{pid} NodeList=x\n"
+                for sid, (name, host, pid) in self.steps.items()
+            )
+        elif cmd[0] == "scancel":
+            self.signalled.append(cmd[-1])
+            self.steps.pop(cmd[-1], None)
+            out = ""
+        else:
+            raise AssertionError(cmd)
+        return MagicMock(returncode=0, stdout=out, stderr="")
+
+    def proc(self, name: str, pid: int, tier: int = 0) -> ManagedProcess:
+        popen = MagicMock(spec=Popen)
+        popen.pid = pid
+        mine = lambda: any(p == pid and n == name for n, _, p in self.steps.values())  # noqa: E731
+        popen.poll.side_effect = lambda: None if mine() else 0
+        popen.wait.side_effect = lambda timeout=None: 0
+        return ManagedProcess(name=name, popen=popen, step_name=name, shutdown_tier=tier, terminate_timeout=1.0)
+
+
+def test_cleanup_on_a_shared_holder_signals_only_its_own_steps():
+    # Run B started first, so its steps hold the lower ids; both runs name their steps alike.
+    holder = _SharedHolder(
+        [
+            ("9.10", "service_nats", "node-b", 500),
+            ("9.11", "frontend_0", "node-b", 501),
+            ("9.20", "service_nats", _SharedHolder.HOST, 700),
+            ("9.21", "frontend_0", _SharedHolder.HOST, 701),
+        ]
+    )
+    registry = ProcessRegistry(job_id="9")
+    registry.add_process(holder.proc("service_nats", 700, tier=2))
+    registry.add_process(holder.proc("frontend_0", 701))
+    with (
+        patch.dict("os.environ", {"SLURM_JOB_ID": "9"}),
+        patch("srtctl.core.processes.shutil.which", side_effect=lambda tool: f"/usr/bin/{tool}"),
+        patch("srtctl.core.processes.subprocess.run", side_effect=holder.run),
+        patch("socket.gethostname", return_value=_SharedHolder.HOST),
+    ):
+        registry.cleanup()
+    assert holder.signalled == ["9.21", "9.20"]
+    assert set(holder.steps) == {"9.10", "9.11"}  # run B's nats and frontend are untouched
+
+
+def test_own_step_is_found_through_the_srun_wrapper_child():
+    # The site's srun forks the real srun: Slurm records the child's pid, a descendant of our Popen.
+    holder = _SharedHolder([("9.10", "service_nats", "node-b", 800), ("9.20", "service_nats", _SharedHolder.HOST, 801)])
+    proc = holder.proc("service_nats", 800)  # same pid number as run B's srun, but on another host
+    proc.popen.pid = 790
+    with (
+        patch.dict("os.environ", {"SLURM_JOB_ID": "9"}),
+        patch("srtctl.core.processes.shutil.which", side_effect=lambda tool: f"/usr/bin/{tool}"),
+        patch("srtctl.core.processes.subprocess.run", side_effect=holder.run),
+        patch("socket.gethostname", return_value=_SharedHolder.HOST),
+        patch("srtctl.core.processes._parent_pid", side_effect=lambda pid: {801: 790}.get(pid), create=True),
+    ):
+        proc.terminate(timeout=1)
+    assert holder.signalled == ["9.20"]
+
+
 def test_profile_wrapper_uses_task_only_step_signal():
     from srtctl.core.processes import signal_step
 
@@ -372,7 +446,7 @@ def test_profile_shutdown_metadata_survives_registry_rename():
         patch("srtctl.core.processes.list_step_ids", return_value={"profiled": "123.4"}),
     ):
         registry.cleanup()
-    signal.assert_called_once_with("profiled", "TERM", step_ids={"profiled": "123.4"}, full=False)
+    signal.assert_called_once_with("profiled", "TERM", step_ids={"profiled": "123.4"}, own_pid=1234, full=False)
     assert 85 < popen.wait.call_args.kwargs["timeout"] <= 90
 
 

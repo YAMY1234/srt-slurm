@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -179,7 +180,7 @@ class ManagedProcess:
             return
 
         wait = self.terminate_timeout if timeout is None else timeout
-        if self.step_name and signal_step(self.step_name, "TERM", full=self.signal_full):
+        if self.step_name and signal_step(self.step_name, "TERM", own_pid=self.popen.pid, full=self.signal_full):
             try:
                 self.popen.wait(timeout=wait)
                 return
@@ -200,7 +201,7 @@ class ManagedProcess:
         if not self.is_running:
             return
         self._stopped_via_step = bool(self.step_name) and signal_step(
-            self.step_name or "", "TERM", step_ids=step_ids, full=self.signal_full
+            self.step_name or "", "TERM", step_ids=step_ids, own_pid=self.popen.pid, full=self.signal_full
         )
         if not self._stopped_via_step:
             self.popen.terminate()
@@ -272,9 +273,17 @@ class ManagedProcess:
 NamedProcesses = dict[str, ManagedProcess]
 
 
-def list_step_ids(job_id: str | None = None, *, unique_names: set[str] | None = None) -> dict[str, str] | None:
-    """``{step name: <job>.<step>}`` for the running steps of this job; None when Slurm cannot be asked."""
+def list_step_ids(
+    job_id: str | None = None, *, unique_names: set[str] | None = None, own_pids: set[int] | None = None
+) -> dict[str, str] | None:
+    """``{step name: <job>.<step>}`` for the running steps of this job; None when Slurm cannot be asked.
+
+    With ``own_pids`` only the steps started by those srun processes are listed (``_list_own_step_ids``):
+    a holder job can carry several runs whose steps share names, so a name alone may be another run's step.
+    """
     job_id = job_id or os.environ.get("SLURM_JOB_ID") or os.environ.get("SLURM_JOBID")
+    if own_pids is not None:
+        return _list_own_step_ids(job_id, own_pids)
     if not job_id or shutil.which("squeue") is None:
         return None
     try:
@@ -302,6 +311,57 @@ def list_step_ids(job_id: str | None = None, *, unique_names: set[str] | None = 
     return steps
 
 
+def _parent_pid(pid: int) -> int | None:
+    """The parent of a local process, from /proc; None when it is gone or unreadable."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    fields = stat[stat.rfind(")") + 2 :].split()  # the command name may hold spaces and parentheses
+    return int(fields[1]) if len(fields) > 1 else None
+
+
+def _started_by(pid: int, own_pids: set[int]) -> bool:
+    """True when ``pid`` is one of ``own_pids`` or descends from one (a site srun wrapper forks the real srun)."""
+    for _ in range(8):
+        if pid in own_pids:
+            return True
+        parent = _parent_pid(pid)
+        if parent is None or parent <= 1:
+            return False
+        pid = parent
+    return False
+
+
+def _list_own_step_ids(job_id: str | None, own_pids: set[int]) -> dict[str, str] | None:
+    """``{step name: <job>.<step>}`` for the running steps whose srun (Slurm's SrunHost:Pid) runs on this
+    host and is one of ``own_pids`` or their descendants; None when Slurm cannot be asked."""
+    if not job_id or shutil.which("scontrol") is None:
+        return None
+    try:
+        result = subprocess.run(
+            ["scontrol", "--oneliner", "show", "step", job_id], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("scontrol show step failed: %s", exc)
+        return None
+    if result.returncode != 0:
+        logger.warning("scontrol show step exited %d: %s", result.returncode, result.stderr.strip())
+        return None
+    host = socket.gethostname().split(".")[0]
+    steps: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        step = re.search(r"\bStepId=(\S+)", line)
+        name = re.search(r"\bName=(\S+)", line)
+        srun = re.search(r"\bSrunHost:Pid=([^:\s]+):(\d+)", line)
+        if not (step and name and srun) or srun[1].split(".")[0] != host or not _started_by(int(srun[2]), own_pids):
+            continue
+        if name[1] in steps:
+            logger.warning("Two own steps named %s (%s, %s); signalling the first", name[1], steps[name[1]], step[1])
+        steps.setdefault(name[1], step[1])
+    return steps
+
+
 def find_step_id(step_name: str, job_id: str | None = None) -> str | None:
     """The ``<job>.<step>`` id of the running step named ``step_name`` in this job, or None."""
     steps = list_step_ids(job_id)
@@ -309,7 +369,12 @@ def find_step_id(step_name: str, job_id: str | None = None) -> str | None:
 
 
 def signal_step(
-    step_name: str, sig: str = "TERM", *, step_ids: dict[str, str] | None = None, full: bool = True
+    step_name: str,
+    sig: str = "TERM",
+    *,
+    step_ids: dict[str, str] | None = None,
+    own_pid: int | None = None,
+    full: bool = True,
 ) -> bool:
     """Signal the Slurm step named ``step_name``; True when delivered.
 
@@ -317,12 +382,15 @@ def signal_step(
     task, so a process that must flush on SIGTERM (tachometer compacting its
     parquet, an engine shutting down cleanly) has to be signalled through Slurm:
     ``scancel --signal=<sig> --full <job>.<step>``. ``step_ids`` is a listing from
-    ``list_step_ids`` to reuse instead of querying again. With ``full=False``,
+    ``list_step_ids`` to reuse instead of querying again; ``own_pid`` (the srun we
+    started) limits the lookup to that srun's step. With ``full=False``,
     only the tasks receive the signal; profiler wrappers use that to finalize
     reports before stopping applications in a separate session.
     """
     if shutil.which("scancel") is None:
         return False  # not under Slurm (tests, the mock): the caller signals srun directly
+    if step_ids is None and own_pid is not None:
+        step_ids = list_step_ids(own_pids={own_pid}) or {}
     step_id = step_ids.get(step_name) if step_ids is not None else find_step_id(step_name)
     if step_id is None:
         logger.warning("No running step named %s found; falling back to signalling srun", step_name)
@@ -484,7 +552,8 @@ class ProcessRegistry:
         with self._lock:
             running = [proc for proc in self._processes.values() if proc.is_running]
             logger.info("Cleaning up %d processes (%d running)...", len(self._processes), len(running))
-            step_ids = list_step_ids() if any(proc.step_name for proc in running) else None
+            own = {proc.popen.pid for proc in running}
+            step_ids = list_step_ids(own_pids=own) if any(proc.step_name for proc in running) else None
             for tier in sorted({proc.shutdown_tier for proc in running}):
                 group = [proc for proc in running if proc.shutdown_tier == tier and proc.is_running]
                 for proc in reversed(group):

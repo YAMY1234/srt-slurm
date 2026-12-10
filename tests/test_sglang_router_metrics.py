@@ -142,17 +142,23 @@ def test_srun_bash_wrapper_execs_the_command() -> None:
 def test_tachometer_terminate_signals_the_step_then_waits() -> None:
     popen = MagicMock()
     popen.poll.return_value = None
+    popen.pid = 4321
     proc = ManagedProcess(name="tachometer", popen=popen, terminate_timeout=90.0, step_name="tachometer")
-    squeue = SimpleNamespace(returncode=0, stdout="12440.16 tachometer\n12440.extern extern\n", stderr="")
+    steps = SimpleNamespace(
+        returncode=0,
+        stdout="StepId=12440.16 Name=tachometer SrunHost:Pid=node-a:4321\nStepId=12440.extern Name=extern\n",
+        stderr="",
+    )
     scancel = SimpleNamespace(returncode=0, stdout="", stderr="")
     with (
         patch.dict("os.environ", {"SLURM_JOB_ID": "12440"}),
         patch("srtctl.core.processes.shutil.which", return_value="/usr/bin/slurm-tool"),
-        patch("srtctl.core.processes.subprocess.run", side_effect=[squeue, scancel]) as run,
+        patch("srtctl.core.processes.subprocess.run", side_effect=[steps, scancel]) as run,
+        patch("socket.gethostname", return_value="node-a"),
         patch("srtctl.core.processes.terminate_and_reap") as reap,
     ):
         proc.terminate()
-    assert run.call_args_list[0].args[0][:3] == ["squeue", "--steps", "--jobs=12440"]
+    assert run.call_args_list[0].args[0] == ["scontrol", "--oneliner", "show", "step", "12440"]
     assert run.call_args_list[1].args[0] == ["scancel", "--signal=TERM", "--full", "12440.16"]
     popen.wait.assert_called_once_with(timeout=90.0)
     reap.assert_not_called()  # srun exited on its own once the task handled SIGTERM

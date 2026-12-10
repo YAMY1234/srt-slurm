@@ -365,7 +365,8 @@ class WorkerSupervisor:
                 len(running),
                 state.label,
             )
-            step_ids = list_step_ids() if any(proc.step_name for proc in running) else None
+            own = {proc.popen.pid for proc in running}
+            step_ids = list_step_ids(own_pids=own) if any(proc.step_name for proc in running) else None
             for proc in running:
                 proc.request_stop(step_ids)
             state.stopping = [proc for proc in running if proc.is_running]
@@ -422,7 +423,8 @@ class WorkerSupervisor:
                 replacements.append(proc)
         except Exception as exc:
             logger.exception("Relaunch of %s failed; leaving it to the registry", state.label)
-            step_ids = list_step_ids() if any(proc.step_name for proc in replacements) else None
+            own = {proc.popen.pid for proc in replacements}
+            step_ids = list_step_ids(own_pids=own) if any(proc.step_name for proc in replacements) else None
             for proc in replacements:
                 proc.request_stop(step_ids)
             state.stopping = [proc for proc in replacements if proc.is_running]
