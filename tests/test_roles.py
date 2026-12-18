@@ -223,6 +223,17 @@ def test_spread_colocated_decode_loads_and_a_misfit_is_rejected() -> None:
         SrtConfig.Schema().load(config)
 
 
+def test_colocated_decode_continues_past_a_partly_used_prefill_node() -> None:
+    # 2 nodes x 8 GPUs: 1 prefill x 1 + 15 decode x 1 (one SGLang engine). The decode workers fill
+    # node0 after the prefill and continue onto node1 instead of skipping node0's free GPUs.
+    cfg = SrtConfig.Schema().load(_colocated(2, 1, 1, 15, 1))
+    endpoints = cfg.allocate_worker_endpoints(["n0", "n1"])
+    placed = [(e.mode, e.nodes, tuple(sorted(e.gpu_indices))) for e in endpoints]
+    assert placed[0] == ("prefill", ("n0",), (0,))
+    decode = [(nodes[0], gpus[0]) for mode, nodes, gpus in placed if mode == "decode"]
+    assert decode == [("n0", g) for g in range(1, 8)] + [("n1", g) for g in range(8)]
+
+
 def test_colocated_decode_that_oversubscribes_is_rejected_at_load() -> None:
     # 1 node x 8 GPUs: 1 prefill x 6 + 1 decode x 4 = 10 > 8
     with pytest.raises(ValidationError, match="do not fit on the prefill nodes.*10 GPU"):
